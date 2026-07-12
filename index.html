@@ -1,0 +1,862 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>K-드론 시뮬레이터 · DJI 연습 비행</title>
+<meta property="og:title" content="🛸 K-드론 시뮬레이터 · DJI 연습 비행">
+<meta property="og:description" content="DJI 인기 기종 실측 스펙 + 한국 실제 위성지도 위를 나는 모바일 드론 연습 시뮬레이터. 핸드폰 세로로 들고 바로 비행!">
+<meta property="og:type" content="website">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<style>
+  :root{
+    --bg:#0b0d11; --panel:#16191f; --panel2:#1d2129; --line:#2a2f3a;
+    --txt:#e8ecf2; --dim:#8b93a3; --cyan:#39c5f3; --amber:#f5b23c;
+    --red:#e5484d; --green:#6fd08c;
+    --mono:ui-monospace,'SF Mono',Menlo,Consolas,monospace;
+  }
+  *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{height:100%;overflow:hidden;background:var(--bg);color:var(--txt);
+    font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','Noto Sans KR',sans-serif;
+    position:fixed;width:100%;touch-action:none;user-select:none;-webkit-user-select:none}
+  .screen{position:absolute;inset:0;display:none;flex-direction:column;height:100dvh}
+  .screen.on{display:flex}
+
+  /* ---------- 공통 헤더 ---------- */
+  .hdr{padding:calc(env(safe-area-inset-top,0px) + 14px) 18px 10px;display:flex;align-items:center;gap:10px}
+  .hdr .back{width:34px;height:34px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);
+    color:var(--txt);font-size:16px;display:flex;align-items:center;justify-content:center}
+  .hdr h1{font-size:17px;font-weight:700;letter-spacing:.02em}
+  .hdr .step{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--dim)}
+  .sub{padding:0 18px 10px;color:var(--dim);font-size:12.5px;line-height:1.5}
+  .list{flex:1;overflow-y:auto;padding:4px 14px calc(env(safe-area-inset-bottom,0px) + 20px);
+    display:flex;flex-direction:column;gap:10px;touch-action:pan-y}
+
+  /* ---------- 기종 카드 ---------- */
+  .card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);
+    border-radius:16px;padding:14px 14px 12px;position:relative;transition:transform .12s}
+  .card:active{transform:scale(.98)}
+  .card .top{display:flex;align-items:baseline;gap:8px;margin-bottom:2px}
+  .card .name{font-size:16px;font-weight:800;letter-spacing:.01em}
+  .card .price{margin-left:auto;font-family:var(--mono);font-size:11.5px;color:var(--cyan)}
+  .card .tag{font-size:10px;padding:2px 7px;border-radius:20px;background:rgba(57,197,243,.12);
+    color:var(--cyan);border:1px solid rgba(57,197,243,.3);font-weight:600}
+  .card .tag.hot{background:rgba(245,178,60,.12);color:var(--amber);border-color:rgba(245,178,60,.35)}
+  .card .desc{font-size:11.5px;color:var(--dim);margin:3px 0 9px;line-height:1.45}
+  .specs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+  .sp{background:rgba(0,0,0,.28);border-radius:9px;padding:6px 4px;text-align:center}
+  .sp b{display:block;font-family:var(--mono);font-size:12.5px;color:var(--txt);font-weight:600}
+  .sp span{font-size:9px;color:var(--dim)}
+  .bar{height:3px;border-radius:3px;background:#242a35;margin-top:9px;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--cyan),#7ee0ff);border-radius:3px}
+
+  /* ---------- 지역 카드 ---------- */
+  .loc{display:flex;align-items:center;gap:12px}
+  .loc .ico{width:46px;height:46px;border-radius:12px;flex:none;display:flex;align-items:center;justify-content:center;
+    font-size:22px;background:rgba(57,197,243,.1);border:1px solid rgba(57,197,243,.25)}
+  .loc .info{flex:1;min-width:0}
+  .loc .nm{font-size:14.5px;font-weight:700}
+  .loc .ds{font-size:11px;color:var(--dim);margin-top:2px;line-height:1.4}
+  .loc .co{font-family:var(--mono);font-size:9.5px;color:#556;margin-top:3px}
+  .picked{position:sticky;top:0;z-index:2;margin:0 14px;padding:8px 12px;background:rgba(22,25,31,.92);
+    backdrop-filter:blur(8px);border:1px solid var(--line);border-radius:12px;font-size:12px;color:var(--dim)}
+  .picked b{color:var(--cyan)}
+
+  /* ---------- 비행 화면 ---------- */
+  #flight{background:#000}
+  #viewport{position:relative;height:50%;flex:none;overflow:hidden;background:#87b7d9}
+  #cv{position:absolute;inset:0;width:100%;height:100%;display:block}
+
+  /* HUD */
+  .hud{position:absolute;inset:0;pointer-events:none;font-family:var(--mono)}
+  .hud-top{position:absolute;top:calc(env(safe-area-inset-top,0px) + 6px);left:8px;right:8px;
+    display:flex;align-items:center;gap:8px;font-size:10.5px}
+  .chip{background:rgba(8,10,14,.62);backdrop-filter:blur(4px);border-radius:7px;padding:3px 8px;
+    display:flex;align-items:center;gap:5px;color:#fff;font-weight:600;letter-spacing:.03em}
+  .chip .dot{width:6px;height:6px;border-radius:50%;background:var(--green)}
+  #hudMode{color:var(--cyan)}
+  #hudBatt.low{color:var(--red);animation:blink 1s infinite}
+  @keyframes blink{50%{opacity:.35}}
+  #compass{position:absolute;top:calc(env(safe-area-inset-top,0px) + 34px);left:50%;transform:translateX(-50%);
+    background:rgba(8,10,14,.55);border-radius:7px;padding:2px 10px;font-size:11px;color:#fff;letter-spacing:.08em}
+  .hud-side{position:absolute;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:2px;
+    background:rgba(8,10,14,.55);border-radius:8px;padding:6px 8px;font-size:10px;color:#cfd6e2}
+  .hud-side b{font-size:14px;color:#fff;font-weight:600}
+  #hudL{left:8px} #hudR{right:8px;text-align:right}
+  .hud-bot{position:absolute;bottom:8px;left:50%;transform:translateX(-50%);display:flex;gap:14px;
+    background:rgba(8,10,14,.6);border-radius:9px;padding:4px 14px;font-size:10.5px;color:#cfd6e2}
+  .hud-bot b{color:#fff;font-weight:600}
+  #minimap{position:absolute;right:8px;bottom:8px;width:92px;height:92px;border-radius:10px;
+    border:1px solid rgba(255,255,255,.22);background:rgba(8,10,14,.65)}
+  #alert{position:absolute;top:38%;left:50%;transform:translate(-50%,-50%);padding:8px 18px;border-radius:10px;
+    background:rgba(20,8,8,.78);border:1px solid var(--red);color:#ffd9da;font-size:13px;font-weight:700;
+    display:none;text-align:center;line-height:1.5;animation:blink 1.2s infinite}
+  #alert.warn{border-color:var(--amber);color:#ffe9c4;background:rgba(24,17,6,.78)}
+  #alert.info{border-color:var(--cyan);color:#d6f3ff;background:rgba(6,18,24,.78);animation:none}
+  #recDot{position:absolute;top:calc(env(safe-area-inset-top,0px) + 34px);right:10px;display:none;align-items:center;gap:6px;
+    background:rgba(8,10,14,.6);border-radius:7px;padding:3px 9px;font-size:10.5px;color:#fff}
+  #recDot i{width:8px;height:8px;border-radius:50%;background:var(--red);animation:blink 1s infinite}
+  #flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+  #loadCover{position:absolute;inset:0;background:#0b0d11;display:flex;flex-direction:column;gap:10px;
+    align-items:center;justify-content:center;z-index:5;font-size:12px;color:var(--dim)}
+  .spin{width:30px;height:30px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--cyan);
+    animation:rot 1s linear infinite}
+  @keyframes rot{to{transform:rotate(360deg)}}
+
+  /* ---------- 조종기 (RC 2 스타일) ---------- */
+  #controller{height:50%;flex:none;background:
+    radial-gradient(120% 90% at 50% -20%,#262b35 0%,#181b21 45%,#101318 100%);
+    border-top:1px solid #333a47;display:flex;flex-direction:column;
+    padding:8px 12px calc(env(safe-area-inset-bottom,0px) + 8px);position:relative}
+  #controller::before{content:'';position:absolute;top:0;left:15%;right:15%;height:1px;
+    background:linear-gradient(90deg,transparent,rgba(255,255,255,.25),transparent)}
+  .ctl-row1{display:flex;align-items:center;gap:8px;flex:none}
+  .brand{font-size:9px;letter-spacing:.28em;color:#5a6274;font-weight:800}
+  .modeSw{display:flex;background:#0c0e12;border:1px solid #2c3341;border-radius:9px;overflow:hidden;margin-left:auto}
+  .modeSw button{width:44px;padding:7px 0;background:none;border:0;color:var(--dim);font-size:11px;
+    font-weight:800;font-family:var(--mono)}
+  .modeSw button.on{background:var(--cyan);color:#04222e}
+  .modeSw button#mS.on{background:var(--amber);color:#2b1c02}
+  .ctl-actions{display:flex;gap:8px;margin-left:8px}
+  .abtn{min-width:52px;padding:7px 9px;border-radius:10px;border:1px solid #333a47;color:var(--txt);
+    background:linear-gradient(180deg,#2a303c,#1a1e26);font-size:10.5px;font-weight:700;text-align:center;
+    box-shadow:0 2px 4px rgba(0,0,0,.4)}
+  .abtn:active{transform:translateY(1px)}
+  .abtn.rth{color:var(--amber)}
+  .abtn.go{color:var(--green)}
+  .abtn.on{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 8px rgba(57,197,243,.35)}
+
+  .ctl-main{flex:1;display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:0}
+  .stickZone{width:38%;aspect-ratio:1;max-height:100%;position:relative;flex:none;touch-action:none}
+  .stickBase{position:absolute;inset:0;border-radius:50%;
+    background:radial-gradient(circle at 38% 32%,#2b313d,#14171d 68%);
+    border:1px solid #333a47;box-shadow:inset 0 4px 14px rgba(0,0,0,.7),0 1px 0 rgba(255,255,255,.05)}
+  .stickBase::after{content:'';position:absolute;inset:14%;border-radius:50%;border:1px dashed #39404f}
+  .knob{position:absolute;width:46%;height:46%;left:27%;top:27%;border-radius:50%;
+    background:radial-gradient(circle at 35% 30%,#5c6474,#2b313c 60%,#20242d);
+    border:1px solid #454d5e;box-shadow:0 5px 10px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.18)}
+  .knob::after{content:'';position:absolute;inset:26%;border-radius:50%;border:2px solid #191d24;
+    background:repeating-radial-gradient(circle,#3a4150 0 2px,#2d333f 2px 4px)}
+  .stickLbl{position:absolute;bottom:-16px;left:0;right:0;text-align:center;font-size:9px;color:#5a6274;letter-spacing:.05em}
+
+  .ctl-mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-width:0}
+  .gimbalWrap{display:flex;flex-direction:column;align-items:center;gap:3px}
+  .gimbalWrap small{font-size:8.5px;color:#5a6274}
+  #gimTrack{width:14px;height:74px;border-radius:8px;background:#0c0e12;border:1px solid #2c3341;
+    position:relative;touch-action:none}
+  #gimHandle{position:absolute;left:-5px;width:24px;height:14px;border-radius:6px;
+    background:linear-gradient(180deg,#4a5162,#2b313c);border:1px solid #555e70;top:30px;
+    box-shadow:0 2px 4px rgba(0,0,0,.5)}
+  #gimVal{font-family:var(--mono);font-size:9px;color:var(--cyan)}
+  .midBtns{display:flex;gap:8px;align-items:center}
+  .cbtn{width:34px;height:34px;border-radius:50%;border:1px solid #333a47;
+    background:linear-gradient(180deg,#2a303c,#1a1e26);display:flex;align-items:center;justify-content:center;
+    font-size:13px;color:var(--txt);box-shadow:0 2px 4px rgba(0,0,0,.4)}
+  .cbtn:active{transform:translateY(1px)}
+  #btnRec{border-color:#5d2a2d}
+  #btnRec i{width:12px;height:12px;border-radius:50%;background:var(--red);transition:border-radius .15s}
+  #btnRec.on i{border-radius:2px;animation:blink 1s infinite}
+  #btnShot{color:#fff;font-size:14px}
+  #btnView{font-size:12px;color:var(--cyan)}
+
+  .ctl-foot{flex:none;display:flex;justify-content:space-between;font-size:9px;color:#4b5364;
+    padding:2px 4px 0;font-family:var(--mono)}
+
+  /* ---------- 도움말 모드 ---------- */
+  #btnHelp{font-weight:900;font-size:15px;color:var(--dim)}
+  #btnHelp.on{border-color:var(--amber);color:var(--amber);box-shadow:0 0 10px rgba(245,178,60,.45)}
+  #helpBanner{display:none;position:absolute;top:50%;left:0;right:0;z-index:6;text-align:center;
+    font-size:11px;font-weight:800;color:#2b1c02;background:var(--amber);padding:5px 8px}
+  #helpCard{display:none;position:absolute;left:12px;right:12px;z-index:9;
+    bottom:calc(env(safe-area-inset-bottom,0px) + 14px);
+    background:rgba(29,33,41,.96);border:1px solid var(--cyan);border-radius:14px;padding:14px;
+    backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(0,0,0,.6)}
+  #helpCard .hc-t{font-size:14px;font-weight:800;color:var(--cyan);margin-bottom:6px}
+  #helpCard .hc-d{font-size:12px;line-height:1.65;color:var(--txt)}
+  #hcClose{margin-top:11px;width:100%;padding:8px;border-radius:9px;border:1px solid var(--line);
+    background:#252b36;color:var(--txt);font-size:12px;font-weight:700}
+</style>
+</head>
+<body>
+
+<!-- ════════ 화면 1 : 기종 선택 ════════ -->
+<div class="screen on" id="scrModel">
+  <div class="hdr">
+    <h1>기종 선택</h1><span class="step">STEP 1/2</span>
+  </div>
+  <div class="sub">DJI 인기 상위 기종의 <b style="color:var(--txt)">실제 성능 스펙</b>이 비행 물리에 그대로 반영됩니다. 최고속도·상승률·바람 저항·장애물 감지까지 기종마다 비행감이 다릅니다.</div>
+  <div class="list" id="modelList"></div>
+</div>
+
+<!-- ════════ 화면 2 : 지역 선택 ════════ -->
+<div class="screen" id="scrLoc">
+  <div class="hdr">
+    <button class="back" id="backToModel">‹</button>
+    <h1>비행 지역 선택</h1><span class="step">STEP 2/2</span>
+  </div>
+  <div class="picked" id="pickedModel"></div>
+  <div class="sub">실제 위성지도(ESRI World Imagery) 위를 비행합니다. 지역별로 지형·건물·바람이 다르게 구성됩니다.</div>
+  <div class="list" id="locList"></div>
+</div>
+
+<!-- ════════ 화면 3 : 비행 ════════ -->
+<div class="screen" id="flight">
+  <div id="viewport">
+    <canvas id="cv"></canvas>
+    <div class="hud">
+      <div class="hud-top">
+        <div class="chip"><span class="dot"></span>GPS 18</div>
+        <div class="chip" id="hudMode">N</div>
+        <div class="chip" id="hudBatt">🔋 100%</div>
+        <div class="chip" style="margin-left:auto" id="hudTime">00:00</div>
+      </div>
+      <div id="compass">N 000°</div>
+      <div id="recDot"><i></i><span id="recTime">00:00</span></div>
+      <div class="hud-side" id="hudL"><span>고도 H</span><b id="vAlt">0.0<small>m</small></b><span id="vVS">↕ 0.0</span></div>
+      <div class="hud-side" id="hudR"><span>거리 D</span><b id="vDist">0<small>m</small></b><span id="vHS">→ 0.0</span></div>
+      <div class="hud-bot"><span>H.S <b id="bHS">0.0</b> m/s</span><span>V.S <b id="bVS">0.0</b> m/s</span></div>
+      <canvas id="minimap" width="184" height="184"></canvas>
+      <div id="alert"></div>
+      <div id="flash"></div>
+    </div>
+    <div id="loadCover"><div class="spin"></div><span id="loadTxt">위성지도 불러오는 중…</span></div>
+  </div>
+
+  <div id="controller">
+    <div class="ctl-row1">
+      <button class="back" id="exitFlight" style="width:30px;height:30px;border-radius:9px;background:#1a1e26;border:1px solid #333a47;color:var(--txt)">‹</button>
+      <span class="brand" id="ctlModel">DJI RC 2</span>
+      <div class="modeSw">
+        <button id="mC">C</button><button id="mN" class="on">N</button><button id="mS">S</button>
+      </div>
+      <div class="ctl-actions">
+        <button class="abtn go" id="btnTOL">이륙</button>
+        <button class="abtn rth" id="btnRTH">RTH</button>
+      </div>
+    </div>
+
+    <div class="ctl-main">
+      <div class="stickZone" id="stkL">
+        <div class="stickBase"></div><div class="knob"></div>
+        <div class="stickLbl">상승·하강 | 좌우 회전</div>
+      </div>
+      <div class="ctl-mid">
+        <div class="gimbalWrap">
+          <small>짐벌</small>
+          <div id="gimTrack"><div id="gimHandle"></div></div>
+          <span id="gimVal">-10°</span>
+        </div>
+        <div class="midBtns">
+          <button class="cbtn" id="btnShot">◉</button>
+          <button class="cbtn" id="btnRec"><i></i></button>
+          <button class="cbtn" id="btnView">3P</button>
+          <button class="cbtn" id="btnHelp">?</button>
+        </div>
+      </div>
+      <div class="stickZone" id="stkR">
+        <div class="stickBase"></div><div class="knob"></div>
+        <div class="stickLbl">전진·후진 | 좌우 이동</div>
+      </div>
+    </div>
+    <div class="ctl-foot"><span>MODE 2</span><span id="footLoc"></span><span>고도제한 150m</span></div>
+  </div>
+
+  <div id="helpBanner">❓ 도움말 모드 — 궁금한 버튼·스틱·미니맵을 눌러보세요</div>
+  <div id="helpCard">
+    <div class="hc-t"></div><div class="hc-d"></div>
+    <button id="hcClose">닫기</button>
+  </div>
+</div>
+
+<script>
+/* ═══════════════════════════════════════════
+   데이터 — 조사 결과 실측 스펙 반영
+   ═══════════════════════════════════════════ */
+const MODELS = [
+ {id:'mini5', name:'DJI Mini 5 Pro', tag:'NEW', hot:true, price:'93만원~',
+  desc:'미니 드론 최초 1인치 센서. 249.9g 초경량에 플래그십급 성능.',
+  spd:18, asc:10, dsc:8, tilt:33, min:36, windLv:5, windMs:12, obstacle:'omni',
+  cam:'1″ 50MP', yawRate:120},
+ {id:'mini4', name:'DJI Mini 4 Pro', tag:'베스트셀러', hot:true, price:'79.9만원~',
+  desc:'대부분의 입문자에게 최고의 선택. 전방향 장애물 감지 탑재.',
+  spd:16, asc:5, dsc:5, tilt:35, min:34, windLv:5, windMs:10.7, obstacle:'omni',
+  cam:'1/1.3″ 48MP', yawRate:110},
+ {id:'air3s', name:'DJI Air 3S', tag:'중급기', hot:false, price:'129.9만원~',
+  desc:'듀얼 카메라 + 전방 LiDAR. 강한 바람에도 안정적인 중형 기체(724g).',
+  spd:21, asc:10, dsc:10, tilt:36, min:45, windLv:6, windMs:12, obstacle:'omni',
+  cam:'1″ 듀얼캠', yawRate:100},
+ {id:'neo', name:'DJI Neo', tag:'입문 135g', hot:false, price:'24.9만원~',
+  desc:'손바닥 위 이착륙 셀피 드론. 장애물 센서가 없어 조심 운행 필수!',
+  spd:8, asc:3, dsc:3, tilt:25, min:18, windLv:4, windMs:8, obstacle:'none',
+  cam:'12MP 1축', yawRate:90},
+ {id:'flip', name:'DJI Flip', tag:'2025 신형', hot:false, price:'53.2만원~',
+  desc:'접이식 프로펠러 가드의 보급형. 전방 3D ToF 센서로 앞쪽만 감지.',
+  spd:12, asc:5, dsc:5, tilt:30, min:31, windLv:5, windMs:10.7, obstacle:'front',
+  cam:'1/1.3″ 48MP', yawRate:100},
+ {id:'mavic4', name:'DJI Mavic 4 Pro', tag:'플래그십', hot:false, price:'262만원~',
+  desc:'핫셀블라드 100MP 트리플캠 + 360° 인피니티 짐벌. 최상위 성능.',
+  spd:25, asc:10, dsc:10, tilt:35, min:51, windLv:6, windMs:12, obstacle:'omni',
+  cam:'4/3″ 100MP', yawRate:110},
+];
+
+const LOCS = [
+ {id:'hangang', nm:'한강 드론공원 (광나루)', ico:'🛸', lat:37.5565, lon:127.1230,
+  ds:'서울 유일 드론 프리존 · 승인 없이 자유비행 가능한 실제 연습장', b:{n:10,min:8,max:22,r:[220,900]}, wind:2.0},
+ {id:'yeouido', nm:'여의도 한강공원', ico:'🏙️', lat:37.5285, lon:126.9330,
+  ds:'한강 수변 + 여의도 고층빌딩 스카이라인', b:{n:34,min:30,max:150,r:[180,1000]}, wind:3.0},
+ {id:'songdo', nm:'인천 송도 센트럴파크', ico:'🌆', lat:37.3926, lon:126.6388,
+  ds:'초고층 타워 사이를 비행하는 도심 코스', b:{n:40,min:40,max:190,r:[150,1000]}, wind:3.5},
+ {id:'haeundae', nm:'부산 해운대', ico:'🌊', lat:35.1587, lon:129.1604,
+  ds:'해변과 마린시티 마천루가 어우러진 절경', b:{n:26,min:35,max:170,r:[200,950]}, wind:4.0},
+ {id:'jeju', nm:'제주 성산일출봉', ico:'🌋', lat:33.4581, lon:126.9424,
+  ds:'화산 분화구와 바다 · 장애물 없는 개활지', b:{n:0}, wind:4.5},
+ {id:'gyeongju', nm:'경주 첨성대 · 대릉원', ico:'🏯', lat:35.8352, lon:129.2192,
+  ds:'천년 고도의 능선을 따라 나는 저고도 코스', b:{n:6,min:5,max:12,r:[250,800]}, wind:1.5},
+];
+
+const MODE = {C:{k:'C',mul:.35,damp:1.6,yaw:.5}, N:{k:'N',mul:.65,damp:2.3,yaw:.75}, S:{k:'S',mul:1,damp:3.2,yaw:1}};
+
+/* ═══════════ 화면 전환 & 목록 렌더 ═══════════ */
+let selModel=null, selLoc=null;
+const $=s=>document.querySelector(s);
+
+const modelList=$('#modelList');
+MODELS.forEach(m=>{
+  const el=document.createElement('div'); el.className='card';
+  el.innerHTML=`
+   <div class="top"><span class="name">${m.name}</span>
+     <span class="tag ${m.hot?'hot':''}">${m.tag}</span><span class="price">${m.price}</span></div>
+   <div class="desc">${m.desc}</div>
+   <div class="specs">
+     <div class="sp"><b>${m.spd}</b><span>m/s 최고</span></div>
+     <div class="sp"><b>${m.min}분</b><span>비행시간</span></div>
+     <div class="sp"><b>Lv.${m.windLv}</b><span>바람저항</span></div>
+     <div class="sp"><b>${m.cam}</b><span>카메라</span></div>
+   </div>
+   <div class="bar"><i style="width:${m.spd/25*100}%"></i></div>`;
+  el.onclick=()=>{selModel=m; $('#pickedModel').innerHTML=`선택 기종 · <b>${m.name}</b> — 최고 ${m.spd}m/s · 상승 ${m.asc}m/s · ${m.obstacle==='omni'?'전방향 감지':m.obstacle==='front'?'전방 감지':'⚠ 장애물 센서 없음'}`;
+    show('scrLoc');};
+  modelList.appendChild(el);
+});
+
+const locList=$('#locList');
+LOCS.forEach(L=>{
+  const el=document.createElement('div'); el.className='card loc';
+  el.innerHTML=`<div class="ico">${L.ico}</div><div class="info">
+    <div class="nm">${L.nm}</div><div class="ds">${L.ds}</div>
+    <div class="co">${L.lat.toFixed(4)}°N ${L.lon.toFixed(4)}°E · 풍속 ${L.wind}m/s</div></div>`;
+  el.onclick=()=>{selLoc=L; startFlight();};
+  locList.appendChild(el);
+});
+
+function show(id){document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));$('#'+id).classList.add('on');}
+$('#backToModel').onclick=()=>show('scrModel');
+$('#exitFlight').onclick=()=>{if(guard('exit'))return;stopSim(); show('scrLoc');};
+
+/* ═══════════════════════════════════════════
+   THREE.JS 씬
+   ═══════════════════════════════════════════ */
+let renderer,scene,cam3,droneGrp,props=[],tiles=[],buildings=[],clouds=[];
+let running=false,rafId=0;
+
+function initGL(){
+  if(renderer) return;
+  renderer=new THREE.WebGLRenderer({canvas:$('#cv'),antialias:true});
+  renderer.setPixelRatio(Math.min(devicePixelRatio,2));
+  window.addEventListener('resize',fit);
+}
+function fit(){
+  const vp=$('#viewport'); if(!renderer||!vp.clientWidth)return;
+  renderer.setSize(vp.clientWidth,vp.clientHeight,false);
+  if(cam3){cam3.aspect=vp.clientWidth/vp.clientHeight;cam3.updateProjectionMatrix();}
+}
+
+/* --- 위성 타일 → 지형 텍스처 (2단 LOD 실사) ---
+   내측: z17 고해상도 5×5 (약 1.2km, 저공비행 시 도로·차량까지 식별)
+   외측: z15 광역   5×5 (약 4.8km, 원경 실사)                       */
+const LODS=[{z:17,grid:5,y:0},{z:15,grid:5,y:-0.4}];
+function tileXY(lat,lon,z){
+  const n=2**z, x=(lon+180)/360*n,
+  la=lat*Math.PI/180, y=(1-Math.log(Math.tan(la)+1/Math.cos(la))/Math.PI)/2*n;
+  return {x:Math.floor(x),y:Math.floor(y),fx:x,fy:y};
+}
+function buildTerrain(L,onProgress,onDone){
+  const loader=new THREE.TextureLoader(); loader.setCrossOrigin('anonymous');
+  let total=0; LODS.forEach(l=>total+=l.grid*l.grid);
+  let done=0,fails=0;
+  function step(){done++;onProgress(done,total);if(done===total)onDone(fails);}
+
+  LODS.forEach(lod=>{
+    const t=tileXY(L.lat,L.lon,lod.z);
+    const mPerTile=156543.03392*Math.cos(L.lat*Math.PI/180)*256/(2**lod.z);
+    const half=(lod.grid-1)/2;
+    // 홈포인트가 (0,0)에 오도록 타일 내 오프셋 보정
+    const offX=(t.fx-t.x-0.5)*mPerTile, offZ=(t.fy-t.y-0.5)*mPerTile;
+
+    for(let dy=-half;dy<=half;dy++)for(let dx=-half;dx<=half;dx++){
+      const geo=new THREE.PlaneGeometry(mPerTile,mPerTile);
+      const mat=new THREE.MeshLambertMaterial({color:0x3a4a3a});
+      const mesh=new THREE.Mesh(geo,mat);
+      mesh.rotation.x=-Math.PI/2;
+      mesh.position.set(dx*mPerTile-offX,lod.y,dy*mPerTile-offZ);
+      scene.add(mesh); tiles.push(mesh);
+      const urls=[
+       `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${lod.z}/${t.y+dy}/${t.x+dx}`,
+       `https://tile.openstreetmap.org/${lod.z}/${t.x+dx}/${t.y+dy}.png`];
+      (function tryLoad(i){
+        if(i>=urls.length){mat.map=fallbackTex();mat.color.set(0xffffff);mat.needsUpdate=true;fails++;step();return;}
+        loader.load(urls[i],tex=>{
+          tex.anisotropy=renderer.capabilities.getMaxAnisotropy();
+          mat.map=tex;mat.color.set(0xffffff);mat.needsUpdate=true;step();
+        },undefined,()=>tryLoad(i+1));
+      })(0);
+    }
+  });
+}
+function fallbackTex(){
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+  g.fillStyle='#42513f';g.fillRect(0,0,256,256);
+  g.strokeStyle='rgba(255,255,255,.08)';
+  for(let i=0;i<=8;i++){g.beginPath();g.moveTo(i*32,0);g.lineTo(i*32,256);g.moveTo(0,i*32);g.lineTo(256,i*32);g.stroke();}
+  return new THREE.CanvasTexture(c);
+}
+
+/* --- 건물 (절차적 3D) --- */
+function buildBuildings(L){
+  if(!L.b.n)return;
+  const winTex=(()=>{const c=document.createElement('canvas');c.width=64;c.height=128;
+    const g=c.getContext('2d');g.fillStyle='#39404d';g.fillRect(0,0,64,128);
+    for(let y=6;y<122;y+=10)for(let x=5;x<58;x+=9){
+      g.fillStyle=Math.random()<.25?'#ffe9a8':'#1c2028';g.fillRect(x,y,5,6);}
+    const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;return t;})();
+  let seed=L.lat*1000;
+  const rnd=()=>{seed=(seed*9301+49297)%233280;return seed/233280;};
+  for(let i=0;i<L.b.n;i++){
+    const ang=rnd()*Math.PI*2, r=L.b.r[0]+rnd()*(L.b.r[1]-L.b.r[0]);
+    const h=L.b.min+rnd()*(L.b.max-L.b.min), w=12+rnd()*22, d=12+rnd()*22;
+    const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),
+      new THREE.MeshLambertMaterial({map:winTex,color:new THREE.Color().setHSL(.6,.06,.32+rnd()*.18)}));
+    m.material.map=winTex.clone();m.material.map.needsUpdate=true;
+    m.material.map.repeat.set(Math.max(1,w/14),Math.max(1,h/24));
+    m.position.set(Math.cos(ang)*r,h/2,Math.sin(ang)*r);
+    scene.add(m);buildings.push({m,x:m.position.x,z:m.position.z,w:w/2+2,d:d/2+2,h});
+  }
+}
+
+/* --- 드론 메쉬 (3인칭용) --- */
+function buildDrone(){
+  droneGrp=new THREE.Group();props=[];
+  const body=new THREE.Mesh(new THREE.BoxGeometry(.9,.3,1.3),
+    new THREE.MeshLambertMaterial({color:0x9aa0ab}));
+  droneGrp.add(body);
+  const camB=new THREE.Mesh(new THREE.BoxGeometry(.3,.25,.25),new THREE.MeshLambertMaterial({color:0x222}));
+  camB.position.set(0,-.1,.68);droneGrp.add(camB);
+  [[-.75,.55],[.75,.55],[-.75,-.55],[.75,-.55]].forEach(p=>{
+    const arm=new THREE.Mesh(new THREE.BoxGeometry(.12,.08,.7),new THREE.MeshLambertMaterial({color:0x6f7580}));
+    arm.position.set(p[0]*.55,.05,p[1]*-.9);arm.rotation.y=Math.atan2(p[0],p[1]);droneGrp.add(arm);
+    const prop=new THREE.Mesh(new THREE.BoxGeometry(1.1,.02,.09),
+      new THREE.MeshLambertMaterial({color:0x30343c,transparent:true,opacity:.85}));
+    prop.position.set(p[0],.14,p[1]*-1.15);droneGrp.add(prop);props.push(prop);
+  });
+  droneGrp.visible=false;scene.add(droneGrp);
+}
+
+/* --- 씬 구성 --- */
+function buildScene(L){
+  scene=new THREE.Scene();
+  scene.background=new THREE.Color(0x87b7d9);
+  scene.fog=new THREE.Fog(0xc4d9e8,350,2200);
+  cam3=new THREE.PerspectiveCamera(72,1,0.1,6000);
+  scene.add(new THREE.HemisphereLight(0xdfeaf5,0x40484f,0.95));
+  const sun=new THREE.DirectionalLight(0xfff3dc,0.9);sun.position.set(300,500,200);scene.add(sun);
+
+  // 하늘 돔 (그라데이션 실사 하늘)
+  const sc=document.createElement('canvas');sc.width=2;sc.height=512;
+  const sg=sc.getContext('2d');const skyG=sg.createLinearGradient(0,0,0,512);
+  skyG.addColorStop(0,'#2e6cb3');skyG.addColorStop(.45,'#79b0dc');
+  skyG.addColorStop(.72,'#c9e0ef');skyG.addColorStop(.8,'#e9ddc8');skyG.addColorStop(1,'#e9ddc8');
+  sg.fillStyle=skyG;sg.fillRect(0,0,2,512);
+  const sky=new THREE.Mesh(new THREE.SphereGeometry(2800,20,14),
+    new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(sc),side:THREE.BackSide,fog:false,depthWrite:false}));
+  scene.add(sky);
+  // 태양 글로우
+  const sn=document.createElement('canvas');sn.width=sn.height=128;const ng=sn.getContext('2d');
+  const nGr=ng.createRadialGradient(64,64,4,64,64,62);
+  nGr.addColorStop(0,'rgba(255,252,235,1)');nGr.addColorStop(.25,'rgba(255,244,200,.9)');
+  nGr.addColorStop(1,'rgba(255,244,200,0)');
+  ng.fillStyle=nGr;ng.fillRect(0,0,128,128);
+  const sunSp=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(sn),fog:false,depthWrite:false}));
+  sunSp.position.set(1100,1500,-800);sunSp.scale.set(560,560,1);scene.add(sunSp);
+
+  // 이착륙 패드 H
+  const pc=document.createElement('canvas');pc.width=pc.height=128;const pg=pc.getContext('2d');
+  pg.fillStyle='#c93b3b';pg.beginPath();pg.arc(64,64,60,0,7);pg.fill();
+  pg.fillStyle='#fff';pg.font='bold 70px sans-serif';pg.textAlign='center';pg.textBaseline='middle';pg.fillText('H',64,68);
+  const pad=new THREE.Mesh(new THREE.CircleGeometry(4,32),
+    new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(pc),transparent:true}));
+  pad.rotation.x=-Math.PI/2;pad.position.y=0.05;scene.add(pad);
+
+  // 구름 스프라이트
+  const cc=document.createElement('canvas');cc.width=cc.height=128;const cg=cc.getContext('2d');
+  const grd=cg.createRadialGradient(64,64,8,64,64,60);
+  grd.addColorStop(0,'rgba(255,255,255,.9)');grd.addColorStop(1,'rgba(255,255,255,0)');
+  cg.fillStyle=grd;cg.fillRect(0,0,128,128);
+  const cTex=new THREE.CanvasTexture(cc);
+  for(let i=0;i<8;i++){
+    const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:cTex,opacity:.75,depthWrite:false}));
+    sp.position.set((Math.random()-.5)*1600,140+Math.random()*120,(Math.random()-.5)*1600);
+    const s=120+Math.random()*180;sp.scale.set(s,s*.45,1);scene.add(sp);clouds.push(sp);
+  }
+  buildBuildings(L);buildDrone();
+}
+
+/* ═══════════════════════════════════════════
+   비행 물리 (kinematic + 관성 + 바람)
+   ═══════════════════════════════════════════ */
+const D={pos:new THREE.Vector3(),vel:new THREE.Vector3(),yaw:0,gimbal:-10,
+  mode:'N',flying:false,crashed:false,rth:false,battery:100,t:0,view:'fpv',rec:false,recT:0};
+let windDir=0;
+
+function resetDrone(){
+  D.pos.set(0,0,0);D.vel.set(0,0,0);D.yaw=0;D.gimbal=-10;D.mode='N';
+  D.flying=false;D.crashed=false;D.rth=false;D.battery=100;D.t=0;D.rec=false;D.recT=0;D.view='fpv';
+  windDir=Math.random()*Math.PI*2;
+  setModeUI('N');$('#btnTOL').textContent='이륙';$('#btnRTH').classList.remove('on');
+  $('#btnView').textContent='3P';$('#recDot').style.display='none';$('#btnRec').classList.remove('on');
+  setGimbalUI(-10);
+}
+
+function physics(dt){
+  const M=selModel,md=MODE[D.mode];
+  if(!D.flying){D.vel.set(0,0,0);return;}
+
+  // RTH 자동귀환
+  let inTh=stickL.y, inYaw=stickL.x, inPit=stickR.y, inRol=stickR.x;
+  if(D.rth){
+    const dx=-D.pos.x,dz=-D.pos.z,dist=Math.hypot(dx,dz);
+    if(D.pos.y<28&&dist>3){inTh=1;inPit=0;inRol=0;}
+    else if(dist>3){
+      const tgtYaw=Math.atan2(dx,-dz);let dy=tgtYaw-D.yaw;
+      while(dy>Math.PI)dy-=2*Math.PI;while(dy<-Math.PI)dy+=2*Math.PI;
+      inYaw=THREE.MathUtils.clamp(dy*2,-1,1);inPit=Math.abs(dy)<.4?1:.15;inTh=0;inRol=0;
+    }else{inPit=0;inRol=0;inYaw=0;inTh=-1;
+      if(D.pos.y<=0.05){landNow();D.rth=false;$('#btnRTH').classList.remove('on');toast('귀환 완료 · 착륙','info');}}
+  }
+
+  // 요
+  D.yaw+=inYaw*(M.yawRate*Math.PI/180)*md.yaw*dt;
+  const f=new THREE.Vector3(Math.sin(D.yaw),0,-Math.cos(D.yaw)),
+        r=new THREE.Vector3(Math.cos(D.yaw),0,Math.sin(D.yaw));
+
+  // 목표 속도(모드 배율 적용)
+  const hMax=M.spd*md.mul;
+  const tgt=new THREE.Vector3()
+    .addScaledVector(f,inPit*hMax)
+    .addScaledVector(r,inRol*hMax*.85);
+  tgt.y=inTh>0?inTh*M.asc*md.mul:inTh*M.dsc*md.mul;
+
+  // 관성(감쇠 접근)
+  const k=Math.min(1,md.damp*dt);
+  D.vel.lerp(tgt,k);
+
+  // 바람 + 난류 (바람저항 등급 반영)
+  const W=selLoc.wind, turb=Math.max(.15,(13-M.windMs)/4);
+  D.vel.x+=(Math.cos(windDir)*W*.12+Math.sin(D.t*1.7)*turb*.5)*dt*3;
+  D.vel.z+=(Math.sin(windDir)*W*.12+Math.sin(D.t*2.3+1)*turb*.5)*dt*3;
+
+  // 장애물 감지 / 충돌
+  let braked=false;
+  for(const b of buildings){
+    const px=D.pos.x+D.vel.x*dt, pz=D.pos.z+D.vel.z*dt;
+    const inX=Math.abs(px-b.x)<b.w+6, inZ=Math.abs(pz-b.z)<b.d+6;
+    if(inX&&inZ&&D.pos.y<b.h+3){
+      const hit=Math.abs(px-b.x)<b.w&&Math.abs(pz-b.z)<b.d&&D.pos.y<b.h;
+      if(M.obstacle!=='none'&&!hit){ // 센서 제동
+        const toB=new THREE.Vector3(b.x-D.pos.x,0,b.z-D.pos.z).normalize();
+        const front=f.dot(toB)>.3;
+        if(M.obstacle==='omni'||(M.obstacle==='front'&&front)){
+          const away=D.vel.dot(toB);if(away>0){D.vel.addScaledVector(toB,-away);braked=true;}
+        }
+      }
+      if(hit){crash();return;}
+    }
+  }
+  if(braked)toast('⚠ 장애물 감지 — 자동 제동','warn');else if(alertKind==='warn')hideToast();
+
+  D.pos.addScaledVector(D.vel,dt);
+
+  // 고도 제한 150m (항공법)
+  if(D.pos.y>150){D.pos.y=150;if(D.vel.y>0)D.vel.y=0;toast('고도 제한 150m 도달','warn');}
+  // 지면
+  if(D.pos.y<=0){D.pos.y=0;D.vel.y=0;
+    if(inTh<-.5&&!D.rth){landNow();toast('착륙 완료','info');}}
+
+  // 배터리
+  const load=1+D.vel.length()/M.spd*.7;
+  D.battery-=100/(M.min*60)*load*dt;
+  if(D.battery<=0){D.battery=0;toast('배터리 방전 — 강제 하강','');D.vel.y=-M.dsc*.6;
+    if(D.pos.y<=0)landNow();}
+}
+
+function crash(){
+  D.crashed=true;D.flying=false;D.vel.set(0,0,0);D.pos.y=0;D.rth=false;
+  $('#btnRTH').classList.remove('on');
+  $('#btnTOL').textContent='재이륙';
+  toast('💥 추락! — 장애물 충돌<br><small>재이륙 버튼으로 다시 비행하세요</small>','');
+  if(navigator.vibrate)navigator.vibrate(200);
+  audioThrottle(0);
+}
+function landNow(){D.flying=false;D.vel.set(0,0,0);$('#btnTOL').textContent='이륙';audioThrottle(0);}
+
+/* ═══════════ 렌더 루프 ═══════════ */
+const clock=new THREE.Clock();
+function loop(){
+  rafId=requestAnimationFrame(loop);
+  const dt=Math.min(clock.getDelta(),0.05);
+  D.t+=dt;if(D.flying)physics(dt);
+
+  // 프로펠러/기체
+  const spin=D.flying?40:0;
+  props.forEach((p,i)=>p.rotation.y+=spin*dt*(i%2?1:-1));
+  droneGrp.position.copy(D.pos);droneGrp.position.y+=0.25;
+  const f=new THREE.Vector3(Math.sin(D.yaw),0,-Math.cos(D.yaw)),
+        r=new THREE.Vector3(Math.cos(D.yaw),0,Math.sin(D.yaw));
+  const vF=D.vel.dot(f),vR=D.vel.dot(r),tiltMax=selModel.tilt*Math.PI/180;
+  const q=new THREE.Quaternion().setFromEuler(new THREE.Euler(
+    -vF/selModel.spd*tiltMax, -D.yaw, -vR/selModel.spd*tiltMax,'YXZ'));
+  droneGrp.quaternion.slerp(q,Math.min(1,8*dt));
+
+  // 카메라
+  const shake=(D.flying?Math.max(.15,(13-selModel.windMs)/4)*.003:0);
+  if(D.view==='fpv'){
+    droneGrp.visible=false;
+    cam3.position.copy(D.pos);cam3.position.y+=0.3;
+    const P=D.gimbal*Math.PI/180;
+    const dir=new THREE.Vector3(Math.sin(D.yaw)*Math.cos(P),Math.sin(P),-Math.cos(D.yaw)*Math.cos(P));
+    cam3.position.x+=Math.sin(D.t*13)*shake*8;cam3.position.y+=Math.sin(D.t*17)*shake*8;
+    cam3.lookAt(cam3.position.clone().add(dir));
+  }else{
+    droneGrp.visible=true;
+    const back=D.pos.clone().addScaledVector(f,-9);back.y=D.pos.y+4;
+    cam3.position.lerp(back,Math.min(1,5*dt));
+    cam3.lookAt(D.pos.x,D.pos.y+.5,D.pos.z);
+  }
+  clouds.forEach((c,i)=>{c.position.x+=Math.cos(windDir)*2*dt;if(c.position.x>900)c.position.x=-900;});
+
+  updateHUD(dt);
+  renderer.render(scene,cam3);
+}
+
+/* ═══════════ HUD ═══════════ */
+const mmc=$('#minimap').getContext('2d');
+let recTimer=0;
+function updateHUD(dt){
+  const hs=Math.hypot(D.vel.x,D.vel.z), vs=D.vel.y, dist=Math.hypot(D.pos.x,D.pos.z);
+  $('#vAlt').innerHTML=D.pos.y.toFixed(1)+'<small>m</small>';
+  $('#vDist').innerHTML=Math.round(dist)+'<small>m</small>';
+  $('#vVS').textContent='↕ '+vs.toFixed(1);$('#vHS').textContent='→ '+hs.toFixed(1);
+  $('#bHS').textContent=hs.toFixed(1);$('#bVS').textContent=vs.toFixed(1);
+  const bat=Math.ceil(D.battery);const bEl=$('#hudBatt');
+  bEl.textContent='🔋 '+bat+'%';bEl.classList.toggle('low',bat<=20);
+  const tm=Math.floor(D.t);$('#hudTime').textContent=String(Math.floor(tm/60)).padStart(2,'0')+':'+String(tm%60).padStart(2,'0');
+  let deg=((D.yaw*180/Math.PI)%360+360)%360;
+  const dirs=['N','NE','E','SE','S','SW','W','NW'];
+  $('#compass').textContent=dirs[Math.round(deg/45)%8]+' '+String(Math.round(deg)).padStart(3,'0')+'°';
+  if(D.rec){D.recT+=dt;const s=Math.floor(D.recT);
+    $('#recTime').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0');}
+
+  // 미니맵
+  const S=184,sc=0.14;
+  mmc.clearRect(0,0,S,S);
+  mmc.strokeStyle='rgba(255,255,255,.1)';
+  for(let i=1;i<4;i++){mmc.beginPath();mmc.moveTo(i*S/4,0);mmc.lineTo(i*S/4,S);
+    mmc.moveTo(0,i*S/4);mmc.lineTo(S,i*S/4);mmc.stroke();}
+  buildings.forEach(b=>{mmc.fillStyle='rgba(160,170,190,.5)';
+    mmc.fillRect(S/2+b.x*sc-b.w*sc,S/2+b.z*sc-b.d*sc,b.w*2*sc,b.d*2*sc);});
+  mmc.fillStyle='#e5484d';mmc.font='bold 11px sans-serif';mmc.textAlign='center';mmc.fillText('H',S/2,S/2+4);
+  const dx=S/2+D.pos.x*sc,dz=S/2+D.pos.z*sc;
+  mmc.save();mmc.translate(dx,dz);mmc.rotate(D.yaw);
+  mmc.fillStyle='#39c5f3';mmc.beginPath();mmc.moveTo(0,-7);mmc.lineTo(5,5);mmc.lineTo(-5,5);mmc.closePath();mmc.fill();
+  mmc.restore();
+}
+
+let alertKind='',toastTO=0;
+function toast(html,kind){
+  const a=$('#alert');alertKind=kind;
+  a.innerHTML=html;a.className=kind;a.style.display='block';
+  clearTimeout(toastTO);
+  if(kind==='info')toastTO=setTimeout(hideToast,2200);
+}
+function hideToast(){$('#alert').style.display='none';alertKind='';}
+
+/* ═══════════ 도움말 모드 (모든 조작 설명) ═══════════ */
+const HELP={
+ stkL:{t:'🕹 왼쪽 스틱 — 스로틀 · 요 (모드 2)',
+   d:'위/아래 = 상승·하강(스로틀), 좌/우 = 제자리 좌우 회전(요). 실제 DJI 조종기 모드 2와 동일합니다. 스틱에서 손을 떼면 중앙으로 복귀하며 드론은 그 자리에서 호버링합니다.'},
+ stkR:{t:'🕹 오른쪽 스틱 — 피치 · 롤 (모드 2)',
+   d:'위/아래 = 전진·후진(피치), 좌/우 = 좌우 수평 이동(롤). 기체가 이동 방향으로 기울며(3P 시점에서 확인 가능) 관성이 붙어 스틱을 놓아도 잠시 미끄러집니다. 양쪽 스틱을 동시에 조작할 수 있습니다.'},
+ mode:{t:'⚙ 비행 모드 스위치 C / N / S',
+   d:'실제 조종기의 3단 물리 스위치입니다. Cine(35%): 부드러운 영상 촬영용 저속·저감도. Normal(65%): 일상 비행. Sport(100%): 기종 최고속도로 민첩하게 — 반응이 예민해지니 장애물 근처에서는 주의하세요.'},
+ tol:{t:'🛫 자동 이륙 / 착륙',
+   d:'지상에서 누르면 모터 시동 후 약 1.2m까지 자동 상승해 호버링합니다(실제 DJI Fly 앱과 동일). 비행 중에는 "착륙"으로 바뀌며, 누르면 그 자리에서 서서히 하강해 자동 착륙합니다. 추락 후에는 "재이륙"으로 복구합니다.'},
+ rth:{t:'🏠 RTH — Return to Home',
+   d:'홈포인트(이륙 지점의 빨간 H 패드)로 자동 귀환합니다. 순서: ① 28m까지 상승 → ② 홈 방향으로 기수 회전 → ③ 직진 비행 → ④ 홈 상공 도착 후 자동 하강·착륙. 비행 중 다시 누르면 취소되고 수동 조종으로 돌아옵니다. 실제 조종기에서는 배터리 부족·신호 끊김 시에도 자동 발동됩니다.'},
+ gim:{t:'🎥 짐벌 다이얼',
+   d:'카메라 각도를 위 +30° ~ 수직 아래 -90°까지 조절합니다. 실제 조종기 왼쪽 어깨의 짐벌 휠에 해당합니다. 기체가 기울어도 화면 수평이 유지되는 3축 짐벌 안정화를 재현했습니다. -90°로 내리면 바로 아래 위성 실사를 수직 촬영 구도로 볼 수 있습니다.'},
+ shot:{t:'📷 셔터 버튼',
+   d:'사진을 촬영합니다(화면 플래시 효과). 실제 조종기 오른쪽 어깨의 셔터 버튼에 해당합니다.'},
+ rec:{t:'⏺ 녹화 버튼',
+   d:'동영상 녹화를 시작/정지합니다. 녹화 중에는 버튼이 사각형으로 바뀌고 화면 우측 상단에 빨간 REC 표시와 녹화 시간이 나타납니다.'},
+ view:{t:'👁 시점 전환 FPV / 3P',
+   d:'FPV: 드론 카메라 1인칭 시점 — 실제 DJI Fly 조종 화면과 같습니다. 3P: 드론 뒤를 따라가는 3인칭 시점 — 기체의 기울기, 프로펠러 회전, 주변 지형과의 거리감을 확인하며 연습하기 좋습니다.'},
+ map:{t:'🗺 미니맵',
+   d:'상공에서 내려다본 위치 지도입니다. 빨간 H = 홈포인트(이륙 지점), 파란 삼각형 = 드론의 현재 위치와 기수 방향, 회색 사각형 = 건물. 멀리 나갔을 때 홈 방향을 잡는 데 사용하세요.'},
+ exit:{t:'‹ 나가기',
+   d:'비행을 종료하고 지역 선택 화면으로 돌아갑니다. 기종을 바꾸려면 지역 화면에서 한 번 더 뒤로 가세요.'},
+ help:{t:'❓ 도움말 버튼',
+   d:'도움말 모드를 켜고 끕니다. 켜진 동안에는 버튼·스틱이 실제로 동작하지 않고 설명만 표시되므로 안심하고 눌러보세요.'},
+};
+let helpMode=false;
+function guard(k){if(!helpMode)return false;showHelpCard(k);return true;}
+function showHelpCard(k){
+  const h=HELP[k];if(!h)return;
+  const c=$('#helpCard');
+  c.querySelector('.hc-t').textContent=h.t;
+  c.querySelector('.hc-d').textContent=h.d;
+  c.style.display='block';
+}
+$('#btnHelp').onclick=()=>{
+  helpMode=!helpMode;
+  $('#btnHelp').classList.toggle('on',helpMode);
+  $('#helpBanner').style.display=helpMode?'block':'none';
+  if(helpMode)showHelpCard('help');
+  else $('#helpCard').style.display='none';
+};
+$('#hcClose').onclick=()=>$('#helpCard').style.display='none';
+$('#minimap').addEventListener('pointerdown',()=>{if(helpMode)showHelpCard('map');});
+
+/* ═══════════ 가상 듀얼 조이스틱 (멀티터치) ═══════════ */
+const stickL={x:0,y:0},stickR={x:0,y:0};
+function makeStick(zoneId,state){
+  const zone=$( '#'+zoneId),knob=zone.querySelector('.knob');
+  let pid=null;
+  function move(e){
+    const rect=zone.getBoundingClientRect(),cx=rect.left+rect.width/2,cy=rect.top+rect.height/2;
+    const R=rect.width*0.30;
+    let dx=e.clientX-cx,dy=e.clientY-cy;
+    const len=Math.hypot(dx,dy);if(len>R){dx=dx/len*R;dy=dy/len*R;}
+    state.x=dx/R;state.y=-dy/R;
+    knob.style.transform=`translate(${dx}px,${dy}px)`;
+  }
+  zone.addEventListener('pointerdown',e=>{if(guard(zoneId))return;
+    if(pid!==null)return;pid=e.pointerId;
+    zone.setPointerCapture(pid);move(e);e.preventDefault();});
+  zone.addEventListener('pointermove',e=>{if(e.pointerId===pid)move(e);});
+  const end=e=>{if(e.pointerId!==pid)return;pid=null;state.x=0;state.y=0;
+    knob.style.transition='transform .12s';knob.style.transform='translate(0,0)';
+    setTimeout(()=>knob.style.transition='',130);};
+  zone.addEventListener('pointerup',end);zone.addEventListener('pointercancel',end);
+}
+makeStick('stkL',stickL);makeStick('stkR',stickR);
+
+/* 스틱 → 사운드 반영 */
+setInterval(()=>{if(D.flying)audioThrottle(0.35+Math.abs(stickL.y)*0.35+Math.hypot(stickR.x,stickR.y)*0.3);},120);
+
+/* ═══════════ 짐벌 슬라이더 ═══════════ */
+function setGimbalUI(v){
+  D.gimbal=v;$('#gimVal').textContent=Math.round(v)+'°';
+  const t=$('#gimTrack');const h=(t.clientHeight||74)-14;
+  $('#gimHandle').style.top=((30-v)/120*h)+'px'; // +30..-90 → 0..h
+}
+(function(){
+  const t=$('#gimTrack');let on=false;
+  function mv(e){const r=t.getBoundingClientRect();
+    let p=(e.clientY-r.top)/r.height;p=Math.min(1,Math.max(0,p));
+    setGimbalUI(30-p*120);}
+  t.addEventListener('pointerdown',e=>{if(guard('gim'))return;
+    on=true;t.setPointerCapture(e.pointerId);mv(e);});
+  t.addEventListener('pointermove',e=>{if(on)mv(e);});
+  t.addEventListener('pointerup',()=>on=false);
+})();
+
+/* ═══════════ 버튼 ═══════════ */
+function setModeUI(k){D.mode=k;['C','N','S'].forEach(x=>$('#m'+x).classList.toggle('on',x===k));
+  $('#hudMode').textContent=k==='C'?'CINE':k==='N'?'NORMAL':'SPORT';}
+$('#mC').onclick=()=>{if(guard('mode'))return;setModeUI('C');};
+$('#mN').onclick=()=>{if(guard('mode'))return;setModeUI('N');};
+$('#mS').onclick=()=>{if(guard('mode'))return;setModeUI('S');};
+
+$('#btnTOL').onclick=()=>{
+  if(guard('tol'))return;
+  initAudio();
+  if(!D.flying){ // 이륙
+    D.crashed=false;hideToast();D.flying=true;
+    D.vel.set(0,0,0);
+    // 자동 이륙: 1.2m 상승
+    const climb=setInterval(()=>{if(!D.flying||D.pos.y>=1.2||stickL.y!==0){clearInterval(climb);return;}
+      D.pos.y+=0.04;},16);
+    $('#btnTOL').textContent='착륙';
+    toast('자동 이륙 — 1.2m 호버링','info');audioThrottle(.4);
+  }else{ // 자동 착륙
+    const land=setInterval(()=>{if(!D.flying){clearInterval(land);return;}
+      D.vel.x*=.9;D.vel.z*=.9;D.pos.y-=selModel.dsc*.5*0.016;
+      if(D.pos.y<=0){D.pos.y=0;clearInterval(land);landNow();toast('착륙 완료','info');}},16);
+  }
+};
+$('#btnRTH').onclick=()=>{
+  if(guard('rth'))return;
+  if(!D.flying)return;
+  D.rth=!D.rth;$('#btnRTH').classList.toggle('on',D.rth);
+  toast(D.rth?'🏠 자동 귀환(RTH) 시작<br><small>다시 누르면 취소</small>':'RTH 취소 — 수동 조종','info');
+};
+$('#btnView').onclick=()=>{if(guard('view'))return;
+  D.view=D.view==='fpv'?'tp':'fpv';
+  $('#btnView').textContent=D.view==='fpv'?'3P':'FPV';};
+$('#btnShot').onclick=()=>{if(guard('shot'))return;
+  const f=$('#flash');f.style.opacity=.85;
+  setTimeout(()=>f.style.opacity=0,60);};
+$('#btnRec').onclick=()=>{if(guard('rec'))return;
+  D.rec=!D.rec;if(D.rec)D.recT=0;
+  $('#btnRec').classList.toggle('on',D.rec);
+  $('#recDot').style.display=D.rec?'flex':'none';};
+
+/* ═══════════ 프로펠러 사운드 (WebAudio) ═══════════ */
+let AC=null,oscGain=null;
+function initAudio(){
+  if(AC)return;
+  try{
+    AC=new (window.AudioContext||window.webkitAudioContext)();
+    const osc=AC.createOscillator(),osc2=AC.createOscillator();
+    osc.type='sawtooth';osc.frequency.value=85;osc2.type='triangle';osc2.frequency.value=170;
+    const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=380;
+    oscGain=AC.createGain();oscGain.gain.value=0;
+    osc.connect(lp);osc2.connect(lp);lp.connect(oscGain);oscGain.connect(AC.destination);
+    osc.start();osc2.start();
+  }catch(e){}
+}
+function audioThrottle(v){if(oscGain)oscGain.gain.setTargetAtTime(v*0.055,AC.currentTime,0.15);}
+
+/* ═══════════ 비행 시작/종료 ═══════════ */
+function startFlight(){
+  show('flight');initGL();
+  // 기존 씬 정리
+  tiles=[];buildings=[];clouds=[];
+  buildScene(selLoc);resetDrone();fit();
+  $('#ctlModel').textContent=selModel.name.toUpperCase();
+  $('#footLoc').textContent=selLoc.nm;
+  const cover=$('#loadCover');cover.style.display='flex';
+  buildTerrain(selLoc,
+    (d,t)=>$('#loadTxt').textContent=`위성지도 불러오는 중… ${d}/${t}`,
+    (fails)=>{cover.style.display='none';
+      if(fails>0)toast('일부 지도 타일 로드 실패 — 대체 지형 표시','info');
+      else toast(`${selLoc.nm}<br><small>이륙 버튼으로 비행 시작 · ? 버튼 = 조작 설명</small>`,'info');});
+  running=true;clock.getDelta();loop();
+}
+function stopSim(){running=false;cancelAnimationFrame(rafId);audioThrottle(0);
+  if(scene){scene.traverse(o=>{if(o.geometry)o.geometry.dispose();
+    if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose();}});}
+}
+window.addEventListener('orientationchange',()=>setTimeout(fit,300));
+</script>
+</body>
+</html>
